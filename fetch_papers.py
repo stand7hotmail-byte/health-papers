@@ -90,21 +90,26 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
             "abstract": doc.get("abstract", None),
         })
 
-    # Fetch abstracts via efetch (xml) for each PMID, with rate limit delay
+    # Fetch abstracts in batch to avoid rate limits
     abstracts = {}
-    for pmid in id_list:
-        efetch_params = {"db": "pubmed", "id": pmid, "retmode": "xml"}
+    if id_list:
+        efetch_params = {
+            "db": "pubmed",
+            "id": ",".join(id_list),
+            "retmode": "xml"
+        }
         efetch_resp = requests.get(efetch_url, params=efetch_params, timeout=10)
         efetch_resp.raise_for_status()
         efetch_root = ET.fromstring(efetch_resp.text)
-        abstract_texts = efetch_root.findall(".//AbstractText")
-        if not abstract_texts:
-            abstract_text = None
-        else:
+        # Parse each PubmedArticle separately so each PMID gets its own abstract
+        for article in efetch_root.findall(".//PubmedArticle"):
+            pmid_elem = article.find(".//MedlineCitation/PMID")
+            if pmid_elem is None or pmid_elem.text is None:
+                continue
+            pmid = pmid_elem.text
+            abstract_texts = article.findall(".//AbstractText")
             texts = [t.text for t in abstract_texts if t.text]
-            abstract_text = "\n".join(texts) if texts else None
-        abstracts[pmid] = abstract_text
-        time.sleep(0.4)  # Respect NCBI rate limit (3 req/sec)
+            abstracts[pmid] = "\n".join(texts) if texts else None
 
     for paper in papers:
         paper["abstract"] = abstracts.get(paper["pmid"])
@@ -126,13 +131,10 @@ def translate_to_japanese(text: str | None) -> str | None:
     Requires `DEEPL_API_KEY` env var.
     """
     if not text:
-        print(f"DEBUG: translate_to_japanese called with empty text: {text!r}", file=sys.stderr)
         return None
 
     api_key = os.environ.get("DEEPL_API_KEY")
-    print(f"DEBUG: DEEPL_API_KEY present: {bool(api_key)}", file=sys.stderr)
     if not api_key:
-        print("WARNING: DEEPL_API_KEY not set, abstracts will be omitted.", file=sys.stderr)
         return None
 
     try:
@@ -141,14 +143,10 @@ def translate_to_japanese(text: str | None) -> str | None:
             data={"auth_key": api_key, "text": text, "target_lang": "JA"},
             timeout=10,
         )
-        print(f"DEBUG: DeepL response status: {resp.status_code}", file=sys.stderr)
         resp.raise_for_status()
         data = resp.json()
-        translated = data["translations"][0]["text"]
-        print(f"DEBUG: Translated: {translated[:50]}...", file=sys.stderr)
-        return translated
-    except Exception as e:
-        print(f"DEBUG: DeepL translation error: {e}", file=sys.stderr)
+        return data["translations"][0]["text"]
+    except Exception:
         return None
 
 
@@ -220,9 +218,7 @@ def main() -> int:
         papers = []
 
     for paper in papers:
-        orig = paper.get("abstract")
         paper["abstract"] = translate_to_japanese(paper.get("abstract"))
-        print(f"DEBUG: PMID {paper['pmid']} abstract before: {orig is not None}, after: {paper['abstract'] is not None}", file=sys.stderr)
 
     html = generate_html(papers)
     with open("index.html", "w", encoding="utf-8") as f:
