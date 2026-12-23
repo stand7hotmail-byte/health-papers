@@ -200,13 +200,17 @@ def generate_html(papers: list[dict]) -> str:
 
 def main() -> int:
     """Main entry point: fetch papers, translate abstracts, write index.html.
-
+    
     Returns 0 on success, non-zero on hard failure.
     """
     if not os.environ.get("DEEPL_API_KEY"):
         print("WARNING: DEEPL_API_KEY not set, abstracts will be omitted.", file=sys.stderr)
 
-    papers = fetch_papers()
+    try:
+        papers = fetch_papers()
+    except Exception as e:
+        print(f"WARNING: PubMed fetch failed ({e}), publishing empty list.", file=sys.stderr)
+        papers = []
 
     for paper in papers:
         paper["abstract"] = translate_to_japanese(paper.get("abstract"))
