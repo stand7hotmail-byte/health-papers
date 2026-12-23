@@ -1,5 +1,7 @@
 """fetch_papers.py — PubMed E-utilities fetch and parse."""
 
+import datetime
+import html
 import os
 import sys
 import time
@@ -47,10 +49,20 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
                  retmax: int = 20) -> list[dict]:
     """Fetch the 20 newest PubMed records by publication date.
 
-    Uses esearch (sort=pub_date, retmax=20) then esummary, and returns
-    a list of dicts sorted newest-first.
+    Uses esearch (sort=pub_date, retmax=20, 7-day window via mindate/maxdate)
+    then esummary + efetch for abstracts, and returns a list of dicts sorted newest-first.
     """
-    search_params = {"db": "pubmed", "term": "all[sb]", "sort": "pub_date", "retmax": retmax, "usehistory": "n"}
+    today = datetime.date.today()
+    start = today - datetime.timedelta(days=6)
+    search_params = {
+        "db": "pubmed",
+        "term": "all[sb]",
+        "sort": "pub_date",
+        "retmax": retmax,
+        "usehistory": "n",
+        "mindate": start.isoformat(),
+        "maxdate": today.isoformat(),
+    }
     search_resp = requests.get(esearch_url, params=search_params, timeout=10)
     search_resp.raise_for_status()
     search_root = ET.fromstring(search_resp.text)
@@ -86,12 +98,19 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
         efetch_resp.raise_for_status()
         efetch_root = ET.fromstring(efetch_resp.text)
         abstract_texts = efetch_root.findall(".//AbstractText")
-        abstract_text = "\n".join(t.text for t in abstract_texts) if abstract_texts else None
+        if not abstract_texts:
+            abstract_text = None
+        else:
+            texts = [t.text for t in abstract_texts if t.text]
+            abstract_text = "\n".join(texts) if texts else None
         abstracts[pmid] = abstract_text
         time.sleep(0.4)  # Respect NCBI rate limit (3 req/sec)
 
     for paper in papers:
         paper["abstract"] = abstracts.get(paper["pmid"])
+
+    # Skip records with no usable publication date per spec
+    papers = [p for p in papers if p["pub_date"]]
 
     def sort_key(p):
         return p["pub_date"].split()[0] if p["pub_date"] else ""
@@ -160,14 +179,14 @@ def generate_html(papers: list[dict]) -> str:
     else:
         for paper in papers:
             html_parts.append("  <div class=\"card\">")
-            html_parts.append(f"    <h2 class=\"title\">{paper['title']}</h2>")
+            html_parts.append(f"    <h2 class=\"title\">{html.escape(paper['title'])}</h2>")
             html_parts.append(f"    <div class=\"meta\">")
-            html_parts.append(f"      <strong>著者:</strong> {paper['authors']}")
-            html_parts.append(f"      <br><strong>雑誌:</strong> {paper['journal']}")
-            html_parts.append(f"      <br><strong>公開日:</strong> {paper['pub_date']}")
+            html_parts.append(f"      <strong>著者:</strong> {html.escape(paper['authors'])}")
+            html_parts.append(f"      <br><strong>雑誌:</strong> {html.escape(paper['journal'])}")
+            html_parts.append(f"      <br><strong>公開日:</strong> {html.escape(paper['pub_date'])}")
             html_parts.append("    </div>")
             if paper.get("abstract"):
-                html_parts.append(f"    <p class=\"abstract\">{paper['abstract']}</p>")
+                html_parts.append(f"    <p class=\"abstract\">{html.escape(paper['abstract'])}</p>")
             else:
                 html_parts.append("    <p class=\"abstract\">(要約なし)</p>")
             html_parts.append(f"    <a class=\"pubmed-link\" href=\"https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}\">PubMed</a>")
@@ -184,6 +203,9 @@ def main() -> int:
 
     Returns 0 on success, non-zero on hard failure.
     """
+    if not os.environ.get("DEEPL_API_KEY"):
+        print("WARNING: DEEPL_API_KEY not set, abstracts will be omitted.", file=sys.stderr)
+
     papers = fetch_papers()
 
     for paper in papers:
