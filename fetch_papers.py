@@ -1,6 +1,8 @@
 """fetch_papers.py — PubMed E-utilities fetch and parse."""
 
 import os
+import sys
+import time
 import xml.etree.ElementTree as ET
 import requests
 
@@ -41,13 +43,14 @@ def _parse_esummary(xml: str) -> list[dict]:
 
 def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
                  esummary_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                 efetch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
                  retmax: int = 20) -> list[dict]:
     """Fetch the 20 newest PubMed records by publication date.
 
     Uses esearch (sort=pub_date, retmax=20) then esummary, and returns
     a list of dicts sorted newest-first.
     """
-    search_params = {"db": "pubmed", "sort": "pub_date", "retmax": retmax, "usehistory": "n"}
+    search_params = {"db": "pubmed", "term": "all[sb]", "sort": "pub_date", "retmax": retmax, "usehistory": "n"}
     search_resp = requests.get(esearch_url, params=search_params, timeout=10)
     search_resp.raise_for_status()
     search_root = ET.fromstring(search_resp.text)
@@ -60,19 +63,35 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
     summary_resp = requests.get(esummary_url, params=summary_params, timeout=10)
     summary_resp.raise_for_status()
     summary_data = summary_resp.json()
-    uids = summary_data.get("result", {}).get("uids", {})
+    result = summary_data.get("result", {})
 
     papers = []
     for pmid in id_list:
-        doc = uids.get(pmid, {})
+        doc = result.get(pmid, {})
+        authors_str = ", ".join(a.get("name", "") for a in doc.get("authors", []))
         papers.append({
             "pmid": pmid,
             "title": doc.get("title", ""),
-            "authors": doc.get("authors", ""),
-            "journal": doc.get("fulljournalname", ""),
+            "authors": authors_str,
+            "journal": doc.get("source", ""),
             "pub_date": doc.get("pubdate", ""),
             "abstract": doc.get("abstract", None),
         })
+
+    # Fetch abstracts via efetch (xml) for each PMID, with rate limit delay
+    abstracts = {}
+    for pmid in id_list:
+        efetch_params = {"db": "pubmed", "id": pmid, "retmode": "xml"}
+        efetch_resp = requests.get(efetch_url, params=efetch_params, timeout=10)
+        efetch_resp.raise_for_status()
+        efetch_root = ET.fromstring(efetch_resp.text)
+        abstract_texts = efetch_root.findall(".//AbstractText")
+        abstract_text = "\n".join(t.text for t in abstract_texts) if abstract_texts else None
+        abstracts[pmid] = abstract_text
+        time.sleep(0.4)  # Respect NCBI rate limit (3 req/sec)
+
+    for paper in papers:
+        paper["abstract"] = abstracts.get(paper["pmid"])
 
     def sort_key(p):
         return p["pub_date"].split()[0] if p["pub_date"] else ""
@@ -165,8 +184,6 @@ def main() -> int:
 
     Returns 0 on success, non-zero on hard failure.
     """
-    import sys
-
     papers = fetch_papers()
 
     for paper in papers:
