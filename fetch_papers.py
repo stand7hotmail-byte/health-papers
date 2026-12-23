@@ -1,6 +1,8 @@
 """fetch_papers.py — PubMed E-utilities fetch and parse."""
 
+import os
 import xml.etree.ElementTree as ET
+import requests
 
 
 def _parse_esummary(xml: str) -> list[dict]:
@@ -35,3 +37,29 @@ def _parse_esummary(xml: str) -> list[dict]:
         result.append(item)
 
     return result
+
+
+def translate_to_japanese(text: str | None) -> str | None:
+    """Translate text to Japanese via DeepL API.
+
+    Returns None for None/empty input or on any error (graceful fallback).
+    Requires `DEEPL_API_KEY` env var.
+    """
+    if not text:
+        return None
+
+    api_key = os.environ.get("DEEPL_API_KEY")
+    if not api_key:
+        return None
+
+    try:
+        resp = requests.post(
+            "https://api-free.deepl.com/v2/translate",
+            data={"auth_key": api_key, "text": text, "target_lang": "JA"},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data["translations"][0]["text"]
+    except Exception:
+        return None
