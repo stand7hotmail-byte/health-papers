@@ -1,3 +1,5 @@
+import os
+
 import fetch_papers
 
 
@@ -14,26 +16,30 @@ class FakeResp:
             raise Exception(f"HTTP {self.status_code}")
 
 
-def test_translate_to_japanese():
-    # Mock the function directly instead of monkeypatching requests
-    def fake_translate(text: str | None, api_key: str = "dummy") -> str | None:
-        if not text:
-            return None
-        return "翻訳テスト" if text == "test text" else None
+def test_translate_to_japanese(monkeypatch):
+    monkeypatch.setenv("DEEPL_API_KEY", "test-key")
+    monkeypatch.setattr(
+        fetch_papers.requests, "post",
+        lambda *a, **k: FakeResp({"translations": [{"text": "翻訳テスト"}]}),
+    )
 
-    # Temporarily replace the function
-    original_func = fetch_papers.translate_to_japanese
-    fetch_papers.translate_to_japanese = lambda text, api_key="dummy": fake_translate(text, api_key)
-    
-    try:
-        result = fetch_papers.translate_to_japanese("test text")
-        assert result == "翻訳テスト"
+    assert fetch_papers.translate_to_japanese("test text") == "翻訳テスト"
+    assert fetch_papers.translate_to_japanese(None) is None
+    assert fetch_papers.translate_to_japanese("") is None
 
-        result = fetch_papers.translate_to_japanese(None)
-        assert result is None
 
-        result = fetch_papers.translate_to_japanese("")
-        assert result is None
-    finally:
-        # Restore original function
-        fetch_papers.translate_to_japanese = original_func
+def test_translate_without_api_key(monkeypatch):
+    monkeypatch.delenv("DEEPL_API_KEY", raising=False)
+
+    assert fetch_papers.translate_to_japanese("test text") is None
+
+
+def test_translate_api_error(monkeypatch):
+    monkeypatch.setenv("DEEPL_API_KEY", "test-key")
+
+    def failing_post(*a, **k):
+        raise Exception("HTTP 451 quota exceeded")
+
+    monkeypatch.setattr(fetch_papers.requests, "post", failing_post)
+
+    assert fetch_papers.translate_to_japanese("test text") is None
