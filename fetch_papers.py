@@ -63,3 +63,56 @@ def translate_to_japanese(text: str | None) -> str | None:
         return data["translations"][0]["text"]
     except Exception:
         return None
+
+
+def generate_html(papers: list[dict]) -> str:
+    """Generate complete HTML document with paper list.
+
+    Each paper is a card with:
+    - h2 title
+    - small authors/journal/date
+    - p abstract (or "要約なし" if None)
+    - a PubMed link
+    """
+    html_parts = [
+        "<!DOCTYPE html>",
+        "<html lang=\"ja\">",
+        "<head>",
+        "  <meta charset=\"UTF-8\">",
+        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+        "  <title>Health Papers</title>",
+        "  <style>",
+        "    body { font-family: sans-serif; margin: 2rem; }",
+        "    .card { margin-bottom: 1.5rem; padding: 1rem; border: 1px solid #ddd; border-radius: 4px; }",
+        "    .title { font-size: 1.5rem; margin: 0; }",
+        "    .meta { font-size: 0.9rem; color: #666; }",
+        "    .abstract { margin-top: 0.5rem; }",
+        "    .pubmed-link { display: inline-block; margin-top: 0.5rem; color: #0066cc; text-decoration: none; }",
+        "  </style>",
+        "</head>",
+        "<body>",
+        "  <h1>最新健康論文</h1>",
+    ]
+
+    if not papers:
+        html_parts.append("  <p>最新の論文が見つかりません。</p>")
+    else:
+        for paper in papers:
+            html_parts.append("  <div class=\"card\">")
+            html_parts.append(f"    <h2 class=\"title\">{paper['title']}</h2>")
+            html_parts.append(f"    <div class=\"meta\">")
+            html_parts.append(f"      <strong>著者:</strong> {paper['authors']}")
+            html_parts.append(f"      <br><strong>雑誌:</strong> {paper['journal']}")
+            html_parts.append(f"      <br><strong>公開日:</strong> {paper['pub_date']}")
+            html_parts.append("    </div>")
+            if paper.get("abstract"):
+                html_parts.append(f"    <p class=\"abstract\">{paper['abstract']}</p>")
+            else:
+                html_parts.append("    <p class=\"abstract\">(要約なし)</p>")
+            html_parts.append(f"    <a class=\"pubmed-link\" href=\"https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}\">PubMed</a>")
+            html_parts.append("  </div>")
+
+    html_parts.append("</body>")
+    html_parts.append("</html>")
+
+    return "\n".join(html_parts)
