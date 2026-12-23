@@ -9,6 +9,8 @@ A static website that lists the 20 newest PubMed health papers with Japanese abs
 3. **Enable GitHub Pages**: Settings → Pages → Source → `main` branch, `/ (root)` folder
 4. Run locally: `python fetch_papers.py`
 
+DeepL free tier limit is ~500k characters/month. Each weekly update sends up to 20 abstracts (~1,000 chars avg), so ~20k chars/week stays well within the quota.
+
 ## Weekly update
 
 A GitHub Actions workflow runs every Monday at 09:00 UTC. It:
@@ -19,4 +21,4 @@ A GitHub Actions workflow runs every Monday at 09:00 UTC. It:
 
 ## License
 
-MIT
+MIT — full text in the `LICENSE` file.
