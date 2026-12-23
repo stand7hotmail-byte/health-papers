@@ -39,6 +39,48 @@ def _parse_esummary(xml: str) -> list[dict]:
     return result
 
 
+def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+                 esummary_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                 retmax: int = 20) -> list[dict]:
+    """Fetch the 20 newest PubMed records by publication date.
+
+    Uses esearch (sort=pub_date, retmax=20) then esummary, and returns
+    a list of dicts sorted newest-first.
+    """
+    search_params = {"db": "pubmed", "sort": "pub_date", "retmax": retmax, "usehistory": "n"}
+    search_resp = requests.get(esearch_url, params=search_params, timeout=10)
+    search_resp.raise_for_status()
+    search_root = ET.fromstring(search_resp.text)
+    id_list = [id_elem.text for id_elem in search_root.findall(".//Id")]
+
+    if not id_list:
+        return []
+
+    summary_params = {"db": "pubmed", "id": ",".join(id_list), "retmode": "json"}
+    summary_resp = requests.get(esummary_url, params=summary_params, timeout=10)
+    summary_resp.raise_for_status()
+    summary_data = summary_resp.json()
+    uids = summary_data.get("result", {}).get("uids", {})
+
+    papers = []
+    for pmid in id_list:
+        doc = uids.get(pmid, {})
+        papers.append({
+            "pmid": pmid,
+            "title": doc.get("title", ""),
+            "authors": doc.get("authors", ""),
+            "journal": doc.get("fulljournalname", ""),
+            "pub_date": doc.get("pubdate", ""),
+            "abstract": doc.get("abstract", None),
+        })
+
+    def sort_key(p):
+        return p["pub_date"].split()[0] if p["pub_date"] else ""
+
+    papers.sort(key=sort_key, reverse=True)
+    return papers
+
+
 def translate_to_japanese(text: str | None) -> str | None:
     """Translate text to Japanese via DeepL API.
 
@@ -116,3 +158,27 @@ def generate_html(papers: list[dict]) -> str:
     html_parts.append("</html>")
 
     return "\n".join(html_parts)
+
+
+def main() -> int:
+    """Main entry point: fetch papers, translate abstracts, write index.html.
+
+    Returns 0 on success, non-zero on hard failure.
+    """
+    import sys
+
+    papers = fetch_papers()
+
+    for paper in papers:
+        paper["abstract"] = translate_to_japanese(paper.get("abstract"))
+
+    html = generate_html(papers)
+    with open("index.html", "w", encoding="utf-8") as f:
+        f.write(html)
+
+    print(f"Generated index.html with {len(papers)} papers.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
