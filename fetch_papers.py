@@ -137,16 +137,23 @@ def translate_to_japanese(text: str | None) -> str | None:
     if not api_key:
         return None
 
+    # Free-tier keys end with ":fx" and use api-free.deepl.com; Pro keys use api.deepl.com
+    if api_key.endswith(":fx"):
+        url = "https://api-free.deepl.com/v2/translate"
+    else:
+        url = "https://api.deepl.com/v2/translate"
+
     try:
         resp = requests.post(
-            "https://api-free.deepl.com/v2/translate",
+            url,
             data={"auth_key": api_key, "text": text, "target_lang": "JA"},
             timeout=10,
         )
         resp.raise_for_status()
         data = resp.json()
         return data["translations"][0]["text"]
-    except Exception:
+    except Exception as e:
+        print(f"WARNING: DeepL translation failed: {e}", file=sys.stderr)
         return None
 
 
