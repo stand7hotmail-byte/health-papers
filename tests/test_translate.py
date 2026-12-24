@@ -31,7 +31,8 @@ def test_translate_to_japanese(monkeypatch):
 def test_translate_without_api_key(monkeypatch):
     monkeypatch.delenv("DEEPL_API_KEY", raising=False)
 
-    assert fetch_papers.translate_to_japanese("test text") is None
+    # No key: fallback to English
+    assert fetch_papers.translate_to_japanese("test text") == "test text"
 
 
 def test_translate_api_error(monkeypatch):
@@ -42,4 +43,5 @@ def test_translate_api_error(monkeypatch):
 
     monkeypatch.setattr(fetch_papers.requests, "post", failing_post)
 
-    assert fetch_papers.translate_to_japanese("test text") is None
+    # API error: fallback to English
+    assert fetch_papers.translate_to_japanese("test text") == "test text"

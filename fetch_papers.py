@@ -125,19 +125,18 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
 
 
 def translate_to_japanese(text: str | None) -> str | None:
-    """Translate text to Japanese via DeepL API.
+    """Translate text to Japanese.
 
-    Returns None for None/empty input or on any error (graceful fallback).
-    Requires `DEEPL_API_KEY` env var.
+    DeepL API キーが設定・有効な場合は DeepL で翻訳し、
+    無い・失敗した場合は英語原文をそのまま返す（日本語なしよりマシ）。
     """
     if not text:
         return None
 
     api_key = os.environ.get("DEEPL_API_KEY")
     if not api_key:
-        return None
+        return text  # No key: keep English
 
-    # Free-tier keys end with ":fx" and use api-free.deepl.com; Pro keys use api.deepl.com
     if api_key.endswith(":fx"):
         url = "https://api-free.deepl.com/v2/translate"
     else:
@@ -154,7 +153,7 @@ def translate_to_japanese(text: str | None) -> str | None:
         return data["translations"][0]["text"]
     except Exception as e:
         print(f"WARNING: DeepL translation failed: {e}", file=sys.stderr)
-        return None
+        return text  # Failed: keep English
 
 
 def generate_html(papers: list[dict]) -> str:
@@ -216,7 +215,7 @@ def main() -> int:
     Returns 0 on success, non-zero on hard failure.
     """
     if not os.environ.get("DEEPL_API_KEY"):
-        print("WARNING: DEEPL_API_KEY not set, abstracts will be omitted.", file=sys.stderr)
+        print("WARNING: DEEPL_API_KEY not set, abstracts will be shown in English.", file=sys.stderr)
 
     try:
         papers = fetch_papers()
