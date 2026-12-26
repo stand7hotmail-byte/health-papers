@@ -136,11 +136,19 @@ def _gemini_generate(prompt: str) -> str | None:
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.0},
     }
-    try:
+    for _ in range(3):
         resp = requests.post(url, json=body, timeout=10)
-        if resp.status_code != 200:
+        if resp.status_code == 429:
+            wait = 60 * (_ + 1)
             print(
-                f"WARNING: Gemini API returned {resp.status_code}: {resp.text[:300]}",
+                f"WARNING: Rate limited (429). Waiting {wait}s...",
+                file=sys.stderr,
+            )
+            time.sleep(wait)
+            continue
+        if resp.status_code >= 400:
+            print(
+                f"WARNING: Gemini API error {resp.status_code}: {resp.text[:300]}",
                 file=sys.stderr,
             )
             return None
@@ -154,9 +162,6 @@ def _gemini_generate(prompt: str) -> str | None:
         text = "".join(p.get("text", "") for p in parts)
         text = text.strip()
         return text or None
-    except Exception as e:
-        print(f"WARNING: Gemini API error: {e}", file=sys.stderr)
-        return None
 
 
 def translate_to_japanese(text: str | None) -> str | None:
