@@ -203,10 +203,10 @@ def generate_explanation(paper: dict) -> str:
     """
     abstract = paper.get("abstract")
     if abstract:
-        prompt = f"以下の日本語の要約を2〜3文で自然に説明してください:\n{abstract}"
+        prompt = f"以下の要約を、専門用語を避け、一般の人にも分かりやすい平易な日本語で2〜3文に説明してください:\n{abstract}"
     else:
         title = paper.get("title", "")
-        prompt = f"以下のタイトルについて2〜3文で自然に説明してください:\n{title}"
+        prompt = f"以下のタイトルについて、専門用語を避け、一般の人にも分かりやすい平易な日本語で2〜3文に説明してください:\n{title}"
 
     explanation = _gemini_generate(prompt)
     if explanation:
