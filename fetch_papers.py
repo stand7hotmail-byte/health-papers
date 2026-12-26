@@ -177,16 +177,19 @@ def translate_to_japanese(text: str | None) -> str | None:
 def _make_explanation(paper: dict) -> str:
     """論文の「解説」用に平易な日本語の説明文を作成する。
 
-    - abstractがある場合は冒頭の文を切り出す
+    - abstractがある場合は最初の2〜3文を抽出し、一般人向けに解説文を構成
     - abstractがない場合はタイトルから簡単に見当をつける
     """
     abstract = paper.get("abstract")
     if abstract:
-        # 最初の文（"。"区切り）を取り出し、末尾のピリオドを確保
-        first_sentence = abstract.split("。")[0]
-        if not first_sentence.endswith("。"):
-            first_sentence += "。"
-        return first_sentence
+        # 日本語の句点で文を分割し、空白を除去
+        sentences = [s.strip() for s in abstract.split("。") if s.strip()]
+        # 最初の2〜3文を抽出して1段落（3〜5文）の解説にする
+        explanation_sentences = sentences[:3]
+        explanation = "。".join(explanation_sentences)
+        if not explanation.endswith("。"):
+            explanation += "。"
+        return explanation
     # abstractがない場合はタイトルから簡易見出し
     title = paper.get("title", "")
     if title:
