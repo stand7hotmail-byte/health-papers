@@ -145,7 +145,8 @@ def translate_to_japanese(text: str | None) -> str | None:
     try:
         resp = requests.post(
             url,
-            data={"auth_key": api_key, "text": text, "target_lang": "JA"},
+            data={"text": text, "target_lang": "JA"},
+            headers={"Authorization": f"DeepL-Auth-Key {api_key}"},
             timeout=10,
         )
         resp.raise_for_status()
