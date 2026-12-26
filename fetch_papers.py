@@ -138,16 +138,24 @@ def _gemini_generate(prompt: str) -> str | None:
     }
     try:
         resp = requests.post(url, json=body, timeout=10)
+        if resp.status_code != 200:
+            print(
+                f"WARNING: Gemini API returned {resp.status_code}: {resp.text[:300]}",
+                file=sys.stderr,
+            )
+            return None
         resp.raise_for_status()
         data = resp.json()
         candidates = data.get("candidates", [])
         if not candidates:
+            print(f"WARNING: Gemini API no candidates: {data}", file=sys.stderr)
             return None
         parts = candidates[0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts)
         text = text.strip()
         return text or None
-    except Exception:
+    except Exception as e:
+        print(f"WARNING: Gemini API error: {e}", file=sys.stderr)
         return None
 
 
