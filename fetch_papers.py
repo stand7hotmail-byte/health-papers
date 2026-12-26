@@ -133,7 +133,7 @@ def translate_to_japanese(text: str | None) -> str | None:
     if not text:
         return None
 
-    api_key = os.environ.get("DEEPL_API_KEY")
+    api_key = os.environ.get("DEEPL_API_KEY", "").strip()
     if not api_key:
         return text  # No key: keep English
 
@@ -152,7 +152,7 @@ def translate_to_japanese(text: str | None) -> str | None:
         data = resp.json()
         return data["translations"][0]["text"]
     except Exception as e:
-        print(f"WARNING: DeepL translation failed: {e}", file=sys.stderr)
+        print(f"WARNING: DeepL translation failed ({url}): {e}", file=sys.stderr)
         return text  # Failed: keep English
 
 
