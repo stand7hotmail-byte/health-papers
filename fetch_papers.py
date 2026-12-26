@@ -151,8 +151,25 @@ def translate_to_japanese(text: str | None) -> str | None:
         resp.raise_for_status()
         data = resp.json()
         return data["translations"][0]["text"]
+    except requests.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.response.text[:200]
+        except Exception:
+            pass
+        if not getattr(translate_to_japanese, "_warned", False):
+            translate_to_japanese._warned = True
+            print(
+                f"WARNING: DeepL translation failed ({url}) "
+                f"[key length={len(api_key)}, ends={api_key[-3:]!r}]: "
+                f"{e} body={detail}",
+                file=sys.stderr,
+            )
+        return text  # Failed: keep English
     except Exception as e:
-        print(f"WARNING: DeepL translation failed ({url}): {e}", file=sys.stderr)
+        if not getattr(translate_to_japanese, "_warned", False):
+            translate_to_japanese._warned = True
+            print(f"WARNING: DeepL translation failed ({url}): {e}", file=sys.stderr)
         return text  # Failed: keep English
 
 
