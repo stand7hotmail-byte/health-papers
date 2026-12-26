@@ -21,7 +21,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run update script
         env:
-          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python fetch_papers.py
       - name: Commit and push if changed
         run: |

@@ -124,54 +124,44 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
     return papers
 
 
-def translate_to_japanese(text: str | None) -> str | None:
-    """Translate text to Japanese.
-    
-    DeepL API キーが設定・有効な場合は DeepL で翻訳し、
-    無い・失敗した場合は None を返す（日本語なしよりマシ）。
-    """
-    if not text:
-        return None
-    
-    api_key = os.environ.get("DEEPL_API_KEY", "").strip()
+def _gemini_generate(prompt: str) -> str | None:
+    """Gemini API でテキストを生成する。失敗時は None."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
-        return text  # No key: keep English
-    
-    if api_key.endswith(":fx"):
-        url = "https://api-free.deepl.com/v2/translate"
-    else:
-        url = "https://api.deepl.com/v2/translate"
-    
+        return None
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.0},
+    }
     try:
-        resp = requests.post(
-            url,
-            data={"text": text, "target_lang": "JA"},
-            headers={"Authorization": f"DeepL-Auth-Key {api_key}"},
-            timeout=10,
-        )
+        resp = requests.post(url, json=body, timeout=10)
         resp.raise_for_status()
         data = resp.json()
-        return data["translations"][0]["text"]
-    except requests.HTTPError as e:
-        detail = ""
-        try:
-            detail = e.response.text[:200]
-        except Exception:
-            pass
-        if not getattr(translate_to_japanese, "_warned", False):
-            translate_to_japanese._warned = True
-            print(
-                f"WARNING: DeepL translation failed ({url}) "
-                f"[key length={len(api_key)}, ends={api_key[-3:]!r}]: "
-                f"{e} body={detail}",
-                file=sys.stderr,
-            )
-        return None  # Failed: show no summary
-    except Exception as e:
-        if not getattr(translate_to_japanese, "_warned", False):
-            translate_to_japanese._warned = True
-            print(f"WARNING: DeepL translation failed ({url}): {e}", file=sys.stderr)
-        return None  # Failed: show no summary
+        candidates = data.get("candidates", [])
+        if not candidates:
+            return None
+        parts = candidates[0].get("content", {}).get("parts", [])
+        text = "".join(p.get("text", "") for p in parts)
+        text = text.strip()
+        return text or None
+    except Exception:
+        return None
+
+
+def translate_to_japanese(text: str | None) -> str | None:
+    """Gemini で英文を自然な日本語に翻訳する。"""
+    if not text:
+        return None
+
+    prompt = (
+        "以下の英文を自然な日本語に翻訳してください。\n"
+        "医学論文の要約として読みやすく、一般の人にも分かりやすく表現してください。\n"
+        f"\n{text}"
+    )
+    return _gemini_generate(prompt)
 
 
 def _make_explanation(paper: dict) -> str:
@@ -210,24 +200,9 @@ def generate_explanation(paper: dict) -> str:
         title = paper.get("title", "")
         prompt = f"以下のタイトルについて2〜3文で自然に説明してください:\n{title}"
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return _make_explanation(paper)
-
-    url = f"https://generativelanguage.googleapis.com/v1beta2/models/gemini-1.5-flash:generateText?key={api_key}"
-    try:
-        resp = requests.post(url, json={"prompt": prompt, "temperature": 0.0}, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-        candidates = data.get("candidates", [])
-        if not candidates:
-            return _make_explanation(paper)
-        explanation = candidates[0].get("content", "")
-        explanation = explanation.strip()
-        if explanation:
-            return explanation
-    except Exception:
-        pass
+    explanation = _gemini_generate(prompt)
+    if explanation:
+        return explanation
     return _make_explanation(paper)
 
 
@@ -293,11 +268,11 @@ def main() -> int:
     
     Returns 0 on success, non-zero on hard failure.
     """
-    if not os.environ.get("DEEPL_API_KEY"):
-        print("WARNING: DEEPL_API_KEY not set, abstracts will be shown in English.", file=sys.stderr)
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not gemini_api_key:
-        print("WARNING: GEMINI_API_KEY not set, explanation will fallback to simple", file=sys.stderr)
+        print("WARNING: GEMINI_API_KEY not set, explanations will fallback to simple", file=sys.stderr)
+    else:
+        print(f"INFO: GEMINI_API_KEY is set, using {os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')}", file=sys.stderr)
 
     try:
         papers = fetch_papers()
