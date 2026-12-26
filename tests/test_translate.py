@@ -43,5 +43,5 @@ def test_translate_api_error(monkeypatch):
 
     monkeypatch.setattr(fetch_papers.requests, "post", failing_post)
 
-    # API error: fallback to English
-    assert fetch_papers.translate_to_japanese("test text") == "test text"
+    # API error: show no summary
+    assert fetch_papers.translate_to_japanese("test text") is None

@@ -126,22 +126,22 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
 
 def translate_to_japanese(text: str | None) -> str | None:
     """Translate text to Japanese.
-
+    
     DeepL API キーが設定・有効な場合は DeepL で翻訳し、
-    無い・失敗した場合は英語原文をそのまま返す（日本語なしよりマシ）。
+    無い・失敗した場合は None を返す（日本語なしよりマシ）。
     """
     if not text:
         return None
-
+    
     api_key = os.environ.get("DEEPL_API_KEY", "").strip()
     if not api_key:
         return text  # No key: keep English
-
+    
     if api_key.endswith(":fx"):
         url = "https://api-free.deepl.com/v2/translate"
     else:
         url = "https://api.deepl.com/v2/translate"
-
+    
     try:
         resp = requests.post(
             url,
@@ -166,12 +166,12 @@ def translate_to_japanese(text: str | None) -> str | None:
                 f"{e} body={detail}",
                 file=sys.stderr,
             )
-        return text  # Failed: keep English
+        return None  # Failed: show no summary
     except Exception as e:
         if not getattr(translate_to_japanese, "_warned", False):
             translate_to_japanese._warned = True
             print(f"WARNING: DeepL translation failed ({url}): {e}", file=sys.stderr)
-        return text  # Failed: keep English
+        return None  # Failed: show no summary
 
 
 def _make_explanation(paper: dict) -> str:
