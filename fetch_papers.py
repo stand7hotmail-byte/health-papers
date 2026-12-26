@@ -197,6 +197,40 @@ def _make_explanation(paper: dict) -> str:
     return "概要は利用できません。"
 
 
+def generate_explanation(paper: dict) -> str:
+    """Gemini API を使って2〜3文の自然な日本語解説を生成する。
+
+    abstract があればそれを使い、なければタイトルから生成する。
+    API が利用できない場合は _make_explanation にフォールバックする。
+    """
+    abstract = paper.get("abstract")
+    if abstract:
+        prompt = f"以下の日本語の要約を2〜3文で自然に説明してください:\n{abstract}"
+    else:
+        title = paper.get("title", "")
+        prompt = f"以下のタイトルについて2〜3文で自然に説明してください:\n{title}"
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return _make_explanation(paper)
+
+    url = f"https://generativelanguage.googleapis.com/v1beta2/models/gemini-1.5-flash:generateText?key={api_key}"
+    try:
+        resp = requests.post(url, json={"prompt": prompt, "temperature": 0.0}, timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+        candidates = data.get("candidates", [])
+        if not candidates:
+            return _make_explanation(paper)
+        explanation = candidates[0].get("content", "")
+        explanation = explanation.strip()
+        if explanation:
+            return explanation
+    except Exception:
+        pass
+    return _make_explanation(paper)
+
+
 def generate_html(papers: list[dict]) -> str:
     """Generate complete HTML document with paper list.
 
@@ -241,11 +275,10 @@ def generate_html(papers: list[dict]) -> str:
             html_parts.append("    </div>")
             if paper.get("abstract"):
                 html_parts.append(f"    <p class=\"abstract\">{html.escape(paper['abstract'])}</p>")
-                explanation = _make_explanation(paper)
-                html_parts.append(f"    <p class=\"explanation\">{html.escape(explanation)}</p>")
             else:
                 html_parts.append("    <p class=\"abstract\">(要約なし)</p>")
-                html_parts.append("    <p class=\"explanation\">概要は利用できません。</p>")
+            explanation = generate_explanation(paper)
+            html_parts.append(f"    <p class=\"explanation\">{html.escape(explanation)}</p>")
             html_parts.append(f"    <a class=\"pubmed-link\" href=\"https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}\">PubMed</a>")
             html_parts.append("  </div>")
 
@@ -262,6 +295,9 @@ def main() -> int:
     """
     if not os.environ.get("DEEPL_API_KEY"):
         print("WARNING: DEEPL_API_KEY not set, abstracts will be shown in English.", file=sys.stderr)
+    gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not gemini_api_key:
+        print("WARNING: GEMINI_API_KEY not set, explanation will fallback to simple", file=sys.stderr)
 
     try:
         papers = fetch_papers()
