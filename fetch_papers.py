@@ -174,6 +174,26 @@ def translate_to_japanese(text: str | None) -> str | None:
         return text  # Failed: keep English
 
 
+def _make_explanation(paper: dict) -> str:
+    """論文の「解説」用に平易な日本語の説明文を作成する。
+
+    - abstractがある場合は冒頭の文を切り出す
+    - abstractがない場合はタイトルから簡単に見当をつける
+    """
+    abstract = paper.get("abstract")
+    if abstract:
+        # 最初の文（"。"区切り）を取り出し、末尾のピリオドを確保
+        first_sentence = abstract.split("。")[0]
+        if not first_sentence.endswith("。"):
+            first_sentence += "。"
+        return first_sentence
+    # abstractがない場合はタイトルから簡易見出し
+    title = paper.get("title", "")
+    if title:
+        return title[:30] + "…についての研究です。"
+    return "概要は利用できません。"
+
+
 def generate_html(papers: list[dict]) -> str:
     """Generate complete HTML document with paper list.
 
@@ -181,6 +201,7 @@ def generate_html(papers: list[dict]) -> str:
     - h2 title
     - small authors/journal/date
     - p abstract (or "要約なし" if None)
+    - p 解説 (簡単な平易な説明)
     - a PubMed link
     """
     html_parts = [
@@ -196,6 +217,7 @@ def generate_html(papers: list[dict]) -> str:
         "    .title { font-size: 1.5rem; margin: 0; }",
         "    .meta { font-size: 0.9rem; color: #666; }",
         "    .abstract { margin-top: 0.5rem; }",
+        "    .explanation { margin-top: 0.5rem; font-size: 0.85rem; color: #555; }",
         "    .pubmed-link { display: inline-block; margin-top: 0.5rem; color: #0066cc; text-decoration: none; }",
         "  </style>",
         "</head>",
@@ -216,8 +238,11 @@ def generate_html(papers: list[dict]) -> str:
             html_parts.append("    </div>")
             if paper.get("abstract"):
                 html_parts.append(f"    <p class=\"abstract\">{html.escape(paper['abstract'])}</p>")
+                explanation = _make_explanation(paper)
+                html_parts.append(f"    <p class=\"explanation\">{html.escape(explanation)}</p>")
             else:
                 html_parts.append("    <p class=\"abstract\">(要約なし)</p>")
+                html_parts.append("    <p class=\"explanation\">概要は利用できません。</p>")
             html_parts.append(f"    <a class=\"pubmed-link\" href=\"https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}\">PubMed</a>")
             html_parts.append("  </div>")
 
