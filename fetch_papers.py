@@ -138,10 +138,11 @@ def _gemini_generate(prompt: str) -> str | None:
     }
     for attempt in range(3):
         try:
-            resp = requests.post(url, json=body, timeout=30)
+            resp = requests.post(url, json=body, timeout=60)
         except requests.exceptions.RequestException as e:
-            print(f"WARNING: Gemini API request error: {e}", file=sys.stderr)
-            return None
+            print(f"WARNING: Gemini API request error (attempt {attempt + 1}/3): {e}", file=sys.stderr)
+            time.sleep(10)
+            continue
         if resp.status_code == 429:
             wait = 60 * (attempt + 1)
             print(
