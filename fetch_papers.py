@@ -124,79 +124,88 @@ def fetch_papers(esearch_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/euti
     return papers
 
 
-def _gemini_generate(prompt: str) -> str | None:
-    """Gemini API でテキストを生成する。失敗時は None."""
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+def _deep_translate(text: str) -> str | None:
+    """DeepL API で英文を日本語に翻訳する。
+
+    DEEPL_API_KEY が有効な場合は翻訳し、失敗時は None を返す。
+    """
+    api_key = os.getenv("DEEPL_API_KEY", "").strip()
     if not api_key:
         return None
 
-    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
-    models = [primary_model] + [m for m in ("gemini-3.5-flash-lite",) if m != primary_model]
+    if api_key.endswith(":fx"):
+        url = "https://api-free.deepl.com/v2/translate"
+    else:
+        url = "https://api.deepl.com/v2/translate"
 
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        body = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.0},
-        }
-        for attempt in range(3):
-            try:
-                resp = requests.post(url, json=body, timeout=60)
-            except requests.exceptions.RequestException as e:
-                print(f"WARNING: Gemini API request error ({model}, attempt {attempt + 1}/3): {e}", file=sys.stderr)
-                time.sleep(10)
-                continue
-            if resp.status_code == 429:
-                wait = 60 * (attempt + 1)
-                print(
-                    f"WARNING: Rate limited (429) on {model}. Waiting {wait}s...",
-                    file=sys.stderr,
-                )
-                time.sleep(wait)
-                continue
-            if resp.status_code >= 500:
-                wait = 20 * (attempt + 1)
-                print(
-                    f"WARNING: Gemini API server error {resp.status_code} on {model}. Waiting {wait}s...",
-                    file=sys.stderr,
-                )
-                time.sleep(wait)
-                continue
-            if resp.status_code >= 400:
-                print(
-                    f"WARNING: Gemini API client error {resp.status_code} on {model}: {resp.text[:300]}",
-                    file=sys.stderr,
-                )
-                break
-            try:
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception as e:
-                print(f"WARNING: Gemini API response error ({model}): {e}", file=sys.stderr)
-                return None
-            candidates = data.get("candidates", [])
-            if not candidates:
-                print(f"WARNING: Gemini API no candidates ({model}): {data}", file=sys.stderr)
-                return None
-            parts = candidates[0].get("content", {}).get("parts", [])
-            text = "".join(p.get("text", "") for p in parts)
-            text = text.strip()
-            time.sleep(5)
-            return text or None
+    try:
+        resp = requests.post(
+            url,
+            data={"text": text, "target_lang": "JA"},
+            headers={"Authorization": f"DeepL-Auth-Key {api_key}"},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data["translations"][0]["text"]
+    except Exception as e:
+        print(f"WARNING: DeepL translation error: {e}", file=sys.stderr)
+        return None
+
+
+def _groq_generate(prompt: str) -> str | None:
+    """Groq API でテキストを生成する。失敗時は None."""
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"}
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.0,
+    }
+
+    for attempt in range(3):
+        try:
+            resp = requests.post(url, json=body, headers=headers, timeout=30)
+        except requests.exceptions.RequestException as e:
+            print(f"WARNING: Groq API request error (attempt {attempt + 1}/3): {e}", file=sys.stderr)
+            time.sleep(10)
+            continue
+        if resp.status_code == 429:
+            wait = 20 * (attempt + 1)
+            print(f"WARNING: Groq rate limited. Waiting {wait}s...", file=sys.stderr)
+            time.sleep(wait)
+            continue
+        if resp.status_code >= 500:
+            wait = 10 * (attempt + 1)
+            print(f"WARNING: Groq server error {resp.status_code}. Waiting {wait}s...", file=sys.stderr)
+            time.sleep(wait)
+            continue
+        if resp.status_code >= 400:
+            print(f"WARNING: Groq client error {resp.status_code}: {resp.text[:300]}", file=sys.stderr)
+            return None
+        try:
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            print(f"WARNING: Groq API response error: {e}", file=sys.stderr)
+            return None
+        time.sleep(2)
+        return text or None
     return None
 
 
 def translate_to_japanese(text: str | None) -> str | None:
-    """Gemini で英文を自然な日本語に翻訳する。"""
+    """DeepL で英文を自然な日本語に翻訳する。
+    DeepL が利用できない場合は None を返す。
+    """
     if not text:
         return None
-
-    prompt = (
-        "以下の英文を自然な日本語に翻訳してください。\n"
-        "医学論文の要約として読みやすく、一般の人にも分かりやすく表現してください。\n"
-        f"\n{text}"
-    )
-    return _gemini_generate(prompt)
+    return _deep_translate(text)
 
 
 def _make_explanation(paper: dict) -> str:
@@ -235,7 +244,7 @@ def generate_explanation(paper: dict) -> str:
         title = paper.get("title", "")
         prompt = f"以下のタイトルについて、専門用語を避け、一般の人にも分かりやすい平易な日本語で2〜3文に説明してください:\n{title}"
 
-    explanation = _gemini_generate(prompt)
+    explanation = _groq_generate(prompt)
     if explanation:
         return explanation
     return _make_explanation(paper)
@@ -300,15 +309,20 @@ def generate_html(papers: list[dict]) -> str:
 
 def main() -> int:
     """Main entry point: fetch papers, translate abstracts, write index.html.
-    
+     
     Returns 0 on success, non-zero on hard failure.
     """
-    gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not gemini_api_key:
-        print("WARNING: GEMINI_API_KEY not set, explanations will fallback to simple", file=sys.stderr)
+    deepl_api_key = os.getenv("DEEPL_API_KEY", "").strip()
+    groq_api_key = os.getenv("GROQ_API_KEY", "").strip()
+    
+    if not deepl_api_key and not groq_api_key:
+        print("WARNING: No translation API key set (DEEPL_API_KEY or GROQ_API_KEY), "
+              "explanations will fallback to simple", file=sys.stderr)
+    elif deepl_api_key:
+        print("INFO: DEEPL_API_KEY is set, using Japanese translation", file=sys.stderr)
     else:
-        print(f"INFO: GEMINI_API_KEY is set, using {os.getenv('GEMINI_MODEL', 'gemini-3.1-flash-lite')}", file=sys.stderr)
-
+        print("INFO: GROQ_API_KEY is set, using Groq for explanations", file=sys.stderr)
+    
     try:
         papers = fetch_papers()
     except Exception as e:
