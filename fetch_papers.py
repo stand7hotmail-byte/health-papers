@@ -130,48 +130,59 @@ def _gemini_generate(prompt: str) -> str | None:
     if not api_key:
         return None
 
-    model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    body = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.0},
-    }
-    for attempt in range(3):
-        try:
-            resp = requests.post(url, json=body, timeout=60)
-        except requests.exceptions.RequestException as e:
-            print(f"WARNING: Gemini API request error (attempt {attempt + 1}/3): {e}", file=sys.stderr)
-            time.sleep(10)
-            continue
-        if resp.status_code == 429:
-            wait = 60 * (attempt + 1)
-            print(
-                f"WARNING: Rate limited (429). Waiting {wait}s...",
-                file=sys.stderr,
-            )
-            time.sleep(wait)
-            continue
-        if resp.status_code >= 400:
-            print(
-                f"WARNING: Gemini API error {resp.status_code}: {resp.text[:300]}",
-                file=sys.stderr,
-            )
-            return None
-        try:
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            print(f"WARNING: Gemini API response error: {e}", file=sys.stderr)
-            return None
-        candidates = data.get("candidates", [])
-        if not candidates:
-            print(f"WARNING: Gemini API no candidates: {data}", file=sys.stderr)
-            return None
-        parts = candidates[0].get("content", {}).get("parts", [])
-        text = "".join(p.get("text", "") for p in parts)
-        text = text.strip()
-        time.sleep(5)
-        return text or None
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    models = [primary_model] + [m for m in ("gemini-3.5-flash-lite",) if m != primary_model]
+
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.0},
+        }
+        for attempt in range(3):
+            try:
+                resp = requests.post(url, json=body, timeout=60)
+            except requests.exceptions.RequestException as e:
+                print(f"WARNING: Gemini API request error ({model}, attempt {attempt + 1}/3): {e}", file=sys.stderr)
+                time.sleep(10)
+                continue
+            if resp.status_code == 429:
+                wait = 60 * (attempt + 1)
+                print(
+                    f"WARNING: Rate limited (429) on {model}. Waiting {wait}s...",
+                    file=sys.stderr,
+                )
+                time.sleep(wait)
+                continue
+            if resp.status_code >= 500:
+                wait = 20 * (attempt + 1)
+                print(
+                    f"WARNING: Gemini API server error {resp.status_code} on {model}. Waiting {wait}s...",
+                    file=sys.stderr,
+                )
+                time.sleep(wait)
+                continue
+            if resp.status_code >= 400:
+                print(
+                    f"WARNING: Gemini API client error {resp.status_code} on {model}: {resp.text[:300]}",
+                    file=sys.stderr,
+                )
+                break
+            try:
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as e:
+                print(f"WARNING: Gemini API response error ({model}): {e}", file=sys.stderr)
+                return None
+            candidates = data.get("candidates", [])
+            if not candidates:
+                print(f"WARNING: Gemini API no candidates ({model}): {data}", file=sys.stderr)
+                return None
+            parts = candidates[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts)
+            text = text.strip()
+            time.sleep(5)
+            return text or None
     return None
 
 
