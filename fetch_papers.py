@@ -130,7 +130,7 @@ def _gemini_generate(prompt: str) -> str | None:
     if not api_key:
         return None
 
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -285,7 +285,7 @@ def main() -> int:
     if not gemini_api_key:
         print("WARNING: GEMINI_API_KEY not set, explanations will fallback to simple", file=sys.stderr)
     else:
-        print(f"INFO: GEMINI_API_KEY is set, using {os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')}", file=sys.stderr)
+        print(f"INFO: GEMINI_API_KEY is set, using {os.getenv('GEMINI_MODEL', 'gemini-3.1-flash-lite')}", file=sys.stderr)
 
     try:
         papers = fetch_papers()
