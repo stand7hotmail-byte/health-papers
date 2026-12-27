@@ -169,6 +169,7 @@ def _gemini_generate(prompt: str) -> str | None:
         parts = candidates[0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts)
         text = text.strip()
+        time.sleep(5)
         return text or None
     return None
 
